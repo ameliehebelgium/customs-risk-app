@@ -597,6 +597,19 @@ def _normalize_document_file(uploaded_file):
         "Job Number":          "",
     })
     result["Source File"] = source_label
+
+    # Table body ends at the TOTAL / 合计 row: that row and everything below it (blank rows,
+    # Signature / Date) are not goods lines. Without this cut, forward-fill gave them the
+    # description + HS of the last product, and a blank row under the table then joined the
+    # last merged HS cell as an extra "SKU line".
+    _blank = df.apply(lambda r: all(clean_text(x) == "" for x in r.tolist()), axis=1).values
+    _keep = ~_blank
+    for _i in range(len(df)):
+        _texts = [clean_text(x).lower() for x in df.iloc[_i].tolist()]
+        if any(re.match(r"(grand\s*)?total\b|合计|总计", t) and len(t) < 30 for t in _texts):
+            _keep[_i:] = False
+            break
+
     result["Product Description"] = result["Product Description"].replace("", pd.NA).ffill().fillna("")
     result["HS Code"] = result["HS Code"].replace("", pd.NA).ffill().fillna("")
 
@@ -607,6 +620,7 @@ def _normalize_document_file(uploaded_file):
     else:
         result["Current Container"] = fallback_container
 
+    result = result[_keep]
     result = result[(result["Product Description"] != "") & (result["HS Code"] != "")]
     return result[DOC_COLUMNS + ["Duty Rate", "_Sheet", "_HS_Row", "_HS_Col"]]
 
